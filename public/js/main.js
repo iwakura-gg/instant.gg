@@ -396,12 +396,12 @@ window.addEventListener("DOMContentLoaded", () => {
   }
 
   function rankLine(entry, label) {
-    if (!entry?.tier) return `${label} アンランク 0W0L 勝率0%`;
+    if (!entry?.tier) return `${label} アンランク 0W0L 0%`;
     const w = Number(entry.wins || 0);
     const l = Number(entry.losses || 0);
     const wr = w + l > 0 ? Math.round((w / (w + l)) * 100) : 0;
     const ts = tierShort(entry) || "—";
-    return `${label} ${ts} ${w}W${l}L 勝率${wr}%`;
+    return `${label} ${ts} ${w}W${l}L ${wr}%`;
   }
 
   function primaryBadgeFromRanked(ranked) {
@@ -510,7 +510,7 @@ window.addEventListener("DOMContentLoaded", () => {
         <div class="sp-row" data-riotid="${escapeHtml(entry.riotId)}">
           <button type="button" class="sp-main" title="${escapeHtml(entry.riotId)}">
             ${badgeHtml}
-            <span class="sp-name">${escapeHtml(entry.name)}</span>
+            <span class="sp-name" data-strm-rid="${escapeHtml(entry.riotId)}">${escapeHtml(entry.name)}</span>
             <span class="sp-tag">#${escapeHtml(entry.tag)}</span>
           </button>
 
@@ -857,6 +857,51 @@ window.addEventListener("DOMContentLoaded", () => {
       .catch(() => { });
   }
 
+  // ===== 配信者マーク「S」：検索履歴・お気に入り・インゲーム・対戦履歴の名前の左に付ける =====
+  // 名前の要素に data-strm-puuid（または data-strm-rid）を付けておくと、登録済みの人にだけマークが付く。
+  let STRM_SET = null;
+  let strmSetPromise = null;
+  let strmDecorateQueued = false;
+
+  function decorateStreamers() {
+    if (!STRM_SET) return;
+    document.querySelectorAll("[data-strm-puuid],[data-strm-rid]").forEach((el) => {
+      if (el.dataset.strmDone) return;
+      const p = el.dataset.strmPuuid || "";
+      const r = String(el.dataset.strmRid || "").toLowerCase();
+      if ((p && STRM_SET.puuids.has(p)) || (r && STRM_SET.riotIds.has(r))) {
+        el.insertAdjacentHTML("afterbegin", '<span class="strm-mark" title="配信者" aria-label="配信者">S</span>');
+      }
+      el.dataset.strmDone = "1";
+    });
+  }
+
+  function loadStreamerSet() {
+    if (strmSetPromise) return strmSetPromise;
+    strmSetPromise = fetch("/api/streamer-ids")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        STRM_SET = {
+          puuids: new Set(d?.puuids || []),
+          riotIds: new Set((d?.riotIds || []).map((x) => String(x).toLowerCase())),
+        };
+        decorateStreamers();
+      })
+      .catch(() => { });
+    return strmSetPromise;
+  }
+
+  new MutationObserver(() => {
+    if (!STRM_SET || strmDecorateQueued) return;
+    strmDecorateQueued = true;
+    requestAnimationFrame(() => {
+      strmDecorateQueued = false;
+      decorateStreamers();
+    });
+  }).observe(document.body, { childList: true, subtree: true });
+
+  loadStreamerSet();
+
   // ===== summary =====
   function renderSummary(ddragon, sum) {
     if (!summary) return;
@@ -878,9 +923,9 @@ window.addEventListener("DOMContentLoaded", () => {
           </div>
 
           <div class="summary-sub">
-            <span class="pill" id="rankSoloPill">Solo アンランク 0W0L 勝率0%</span>
-            <span class="pill" id="rankFlexPill">Flex アンランク 0W0L 勝率0%</span>
-            <span class="pill" id="rankFivePill">5v5 アンランク 0W0L 勝率0%</span>
+            <span class="pill" id="rankSoloPill">Solo アンランク 0W0L 0%</span>
+            <span class="pill" id="rankFlexPill">Flex アンランク 0W0L 0%</span>
+            <span class="pill" id="rankFivePill">5v5 アンランク 0W0L 0%</span>
           </div>
         </div>
       </div>
@@ -1282,7 +1327,7 @@ window.addEventListener("DOMContentLoaded", () => {
         const rowInner = `
           <img class="icon22" src="${champIcon}" loading="lazy" onerror="this.style.display='none'">
           <span class="team-rank">${escapeHtml(rankMap[p.puuid] || "U")}</span>
-          <div class="team-name${longNameClass}">${displayName}</div>
+          <div class="team-name${longNameClass}" data-strm-puuid="${escapeHtml(p.puuid || "")}">${displayName}</div>
         `;
 
         if (riotId && !p.anonymous) {
@@ -1716,7 +1761,7 @@ window.addEventListener("DOMContentLoaded", () => {
               ? `<img class="icon22" src="${champIcon}" loading="lazy" onerror="this.style.display='none'">`
               : `<span class="icon22"></span>`
             }
-            <div class="team-name${longNameClass}">${displayName}</div>
+            <div class="team-name${longNameClass}" data-strm-puuid="${escapeHtml(p.puuid || "")}">${displayName}</div>
             <div class="team-rank">${rankText ? escapeHtml(rankText) : ""}</div>
           `;
 

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="ja">
+
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>配信者一覧 - Instant.gg</title>
+  <meta name="description" content="Instant.gg に登録されている配信者のアカウント一覧です。" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+
+<body>
+  <div class="page result" id="page">
+    <header class="top" id="appHeader">
+      <div class="brand"><a class="brand-link" href="/">Instant.gg</a></div>
+    </header>
+
+    <div class="strm-page-title">配信者一覧</div>
+    <div class="strm-page-sub">登録されている配信者のアカウントです（クリックで戦績へ）</div>
+    <div class="strm-list" id="strmList"><div class="strm-empty">読み込み中…</div></div>
+  </div>
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <div class="footer-links">
+        <a href="/privacy.html">プライバシーポリシー</a>
+        <a href="/streamers.html">配信者一覧</a>
+      </div>
+      <div class="footer-note">
+        掲載内容の修正・削除のご依頼は、<a href="https://x.com/IwakuraRenon" target="_blank" rel="noopener noreferrer">X（@IwakuraRenon）</a>のDMまでご連絡ください。確認のうえ速やかに対応します。配信者の情報は、本人が公開している活動名・SNS・ゲームアカウントのみを掲載しています。
+      </div>
+      <div class="footer-legal">
+        © 2026 Instant.gg. Instant.gg is not endorsed by Riot Games and does not reflect the views or opinions of Riot
+        Games or anyone officially involved in producing or managing League of Legends. League of Legends and Riot Games
+        are trademarks or registered trademarks of Riot Games, Inc. League of Legends © Riot Games, Inc.
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const list = document.getElementById("strmList");
+      const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+      const ICONS = {
+        x: '<svg viewBox="0 0 24 24" width="14" height="14" fill="#fff" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>',
+        youtube: '<svg viewBox="0 0 24 24" width="14" height="14" fill="#fff" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>',
+        twitch: '<svg viewBox="0 0 24 24" width="14" height="14" fill="#fff" aria-hidden="true"><path d="M11.64 5.93h1.43v4.28h-1.43m3.93-4.28H17v4.28h-1.43M7 2L3.43 5.57v12.86h4.28V22l3.57-3.57h2.86L20.57 12V2m-1.43 9.29l-2.86 2.86h-2.86l-2.5 2.5v-2.5H7.71V3.43h11.43z"/></svg>',
+      };
+      const LABELS = { x: "X", youtube: "YouTube", twitch: "Twitch" };
+      const TIER_ORDER = ["IRON", "BRONZE", "SILVER", "GOLD", "PLATINUM", "EMERALD", "DIAMOND", "MASTER", "GRANDMASTER", "CHALLENGER"];
+      const TIER_ABBR = { IRON: "I", BRONZE: "B", SILVER: "S", GOLD: "G", PLATINUM: "P", EMERALD: "E", DIAMOND: "D", MASTER: "M", GRANDMASTER: "GM", CHALLENGER: "C" };
+      const ROMAN = { I: "1", II: "2", III: "3", IV: "4" };
+      const DIV_SCORE = { I: 4, II: 3, III: 2, IV: 1 };
+      const ICON_FILES = ["00_unranked", "01_iron", "02_bronze", "03_silver", "04_gold", "05_platinum", "06_emerald", "07_diamond", "08_master", "09_grandmaster", "10_challenger"];
+
+      function best(entries) {
+        // Solo > Flex > 5v5 の順で、いちばん高いランクを代表にする
+        let top = null, topScore = -1;
+        entries.forEach((e) => {
+          if (!e?.tier) return;
+          const t = TIER_ORDER.indexOf(String(e.tier).toUpperCase());
+          const score = t * 10 + (DIV_SCORE[String(e.rank || "").toUpperCase()] || 0) + Math.min(Number(e.leaguePoints || 0), 9999) / 100000;
+          if (score > topScore) { topScore = score; top = e; }
+        });
+        return { entry: top, score: topScore };
+      }
+
+      function label(e) {
+        if (!e?.tier) return "アンランク";
+        const t = String(e.tier).toUpperCase();
+        const d = ROMAN[String(e.rank || "").toUpperCase()] || "";
+        return (TIER_ABBR[t] || t[0]) + d + " " + Number(e.leaguePoints || 0) + "LP";
+      }
+
+      function emblem(e) {
+        const i = e?.tier ? TIER_ORDER.indexOf(String(e.tier).toUpperCase()) + 1 : 0;
+        return "/rank-icons/256/" + ICON_FILES[Math.max(0, i)] + "_256.png";
+      }
+
+      function links(s) {
+        return ["x", "youtube", "twitch"]
+          .filter((k) => typeof s[k] === "string" && s[k].startsWith("https://"))
+          .map((k) => '<a class="strm-link ' + k + '" href="' + esc(s[k]) + '" target="_blank" rel="noopener noreferrer" aria-label="' + LABELS[k] + '" title="' + LABELS[k] + '">' + ICONS[k] + "</a>")
+          .join("");
+      }
+
+      async function ranked(puuid) {
+        try {
+          const r = await fetch("/api/ranked-by-puuid/" + encodeURIComponent(puuid));
+          if (!r.ok) return null;
+          return await r.json();
+        } catch { return null; }
+      }
+
+      async function init() {
+        let data = null;
+        try {
+          const r = await fetch("/api/streamers");
+          data = r.ok ? await r.json() : null;
+        } catch { }
+        const streamers = data?.streamers || [];
+        if (!streamers.length) {
+          list.innerHTML = '<div class="strm-empty">まだ登録されている配信者はいません。</div>';
+          return;
+        }
+
+        const rows = await Promise.all(
+          streamers.map(async (s) => {
+            const accs = await Promise.all(
+              s.accounts.map(async (a) => {
+                const rk = await ranked(a.puuid);
+                const b = best([rk?.solo, rk?.flex, rk?.five]);
+                return { ...a, entry: b.entry, score: b.score };
+              })
+            );
+            const top = accs.reduce((m, a) => (a.score > m ? a.score : m), -1);
+            const topEntry = (accs.find((a) => a.score === top) || {}).entry || null;
+            return { s, accs, top, topEntry };
+          })
+        );
+        rows.sort((a, b) => b.top - a.top);
+
+        list.innerHTML = rows
+          .map(({ s, accs, topEntry }) => {
+            const accHtml = accs
+              .map((a) => '<a class="strm-acc" href="/result.html?riotId=' + encodeURIComponent(a.riotId) + '">' + esc(a.riotId) + "<b>" + esc(label(a.entry)) + "</b></a>")
+              .join("");
+            return (
+              '<div class="strm-item">' +
+              '<img class="strm-item-emblem" src="' + emblem(topEntry) + '" alt="" loading="lazy">' +
+              '<div class="strm-item-main"><div class="strm-item-name">' + esc(s.name || accs[0].riotId) + "</div>" +
+              '<div class="strm-item-accs">' + accHtml + "</div></div>" +
+              '<span class="strm-links">' + links(s) + "</span></div>"
+            );
+          })
+          .join("");
+      }
+      init();
+    })();
+  </script>
+</body>
+
+</html>

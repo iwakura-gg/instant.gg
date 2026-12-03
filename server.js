@@ -2,6 +2,8 @@ require("dotenv").config();
 const express = require("express");
 const compression = require("compression");
 const fetch = global.fetch;
+const fs = require("fs");
+const path = require("path");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -199,6 +201,126 @@ app.get("/api/summary/:name/:tag", async (req, res) => {
   });
 });
 
+
+// 5v5（Ranked 5s）：Solo / Flex 以外のランクを 5v5 として扱う。
+// 確認用ログ：実際の queueType 名が分かったら、名前を指定する形に直します（そのあとログは消してOK）。
+function pickFive(entries) {
+  const extra =
+    entries.find(
+      (e) => e.queueType !== "RANKED_SOLO_5x5" && e.queueType !== "RANKED_FLEX_SR" && !String(e.queueType).includes("TFT")
+    ) || null;
+  if (extra) console.log("[RANK_DEBUG] extra queueType:", extra.queueType, extra.tier, extra.rank);
+  return extra;
+}
+
+// ===== 配信者（streamers.json）=====
+// streamers.json の書き方は README か チャット参照。変更したら GitHub に push するだけで反映されます。
+function safeHttpsUrl(u) {
+  try {
+    const x = new URL(String(u || ""));
+    return x.protocol === "https:" ? x.href : "";
+  } catch {
+    return "";
+  }
+}
+
+let STREAMERS = [];
+try {
+  const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "streamers.json"), "utf8"));
+  if (Array.isArray(raw)) {
+    STREAMERS = raw.map((s) => ({
+      name: String(s?.name || "").slice(0, 40),
+      x: safeHttpsUrl(s?.x),
+      youtube: safeHttpsUrl(s?.youtube),
+      twitch: safeHttpsUrl(s?.twitch),
+      riotIds: (Array.isArray(s?.riotIds) ? s.riotIds : []).map(String),
+      puuids: (Array.isArray(s?.puuids) ? s.puuids : []).map(String),
+    }));
+  }
+} catch (e) {
+  console.log("[streamer] streamers.json を読めませんでした（空として扱います）:", e.message);
+}
+
+let streamerIndexPromise = null;
+let streamerIndexAt = 0;
+const STREAMER_INDEX_TTL = 6 * 60 * 60 * 1000;
+
+async function buildStreamerIndex() {
+  const map = new Map(); // puuid -> streamer
+  let failed = 0;
+  for (const s of STREAMERS) {
+    for (const p of s.puuids) if (p) map.set(p, s);
+    for (const rid of s.riotIds) {
+      const i = rid.lastIndexOf("#");
+      if (i <= 0) continue;
+      const name = rid.slice(0, i).trim();
+      const tag = rid.slice(i + 1).trim();
+      const a = await riotFetchCached(
+        regionUrl(`/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(name)}/${encodeURIComponent(tag)}`),
+        10 * 60 * 1000,
+        `acct:${name.toLowerCase()}#${tag.toLowerCase()}`
+      );
+      if (a.ok && a.data?.puuid) {
+        if (!map.has(a.data.puuid)) map.set(a.data.puuid, s);
+        console.log(`[streamer] ${rid} -> puuid ${a.data.puuid}`);
+      } else {
+        failed++;
+        console.log(`[streamer] 解決できませんでした: ${rid} (status ${a.status})`);
+      }
+    }
+  }
+  return { map, failed };
+}
+
+function getStreamerIndex() {
+  const now = Date.now();
+  if (!streamerIndexPromise || now - streamerIndexAt > STREAMER_INDEX_TTL) {
+    streamerIndexAt = now;
+    streamerIndexPromise = buildStreamerIndex()
+      .then((r) => {
+        // 解決に失敗したアカウントがあれば、5分後にやり直す
+        if (r.failed > 0) streamerIndexAt = now - STREAMER_INDEX_TTL + 5 * 60 * 1000;
+        return r;
+      })
+      .catch(() => {
+        streamerIndexAt = now - STREAMER_INDEX_TTL + 60 * 1000;
+        return { map: new Map(), failed: 1 };
+      });
+  }
+  return streamerIndexPromise;
+}
+
+// 戦績ページ用：この puuid が配信者として登録されていれば SNS を返す
+app.get("/api/streamer/:puuid", async (req, res) => {
+  const { map } = await getStreamerIndex();
+  const s = map.get(req.params.puuid);
+  res.json({ streamer: s ? { name: s.name, x: s.x, youtube: s.youtube, twitch: s.twitch } : null });
+});
+
+// 配信者一覧ページ用
+app.get("/api/streamers", async (req, res) => {
+  const { map } = await getStreamerIndex();
+  const out = await Promise.all(
+    STREAMERS.map(async (s) => {
+      const puuids = [...map.entries()].filter(([, v]) => v === s).map(([p]) => p);
+      const accounts = (
+        await Promise.all(
+          puuids.map(async (p) => {
+            const a = await riotFetchCached(
+              regionUrl(`/riot/account/v1/accounts/by-puuid/${encodeURIComponent(p)}`),
+              10 * 60 * 1000,
+              `acctp:${p}`
+            );
+            return a.ok && a.data?.gameName ? { puuid: p, riotId: `${a.data.gameName}#${a.data.tagLine}` } : null;
+          })
+        )
+      ).filter(Boolean);
+      return accounts.length ? { name: s.name, x: s.x, youtube: s.youtube, twitch: s.twitch, accounts } : null;
+    })
+  );
+  res.json({ streamers: out.filter(Boolean) });
+});
+
 app.get("/api/ranked/:summonerId", async (req, res) => {
   const { summonerId } = req.params;
   if (!summonerId || summonerId === "null" || summonerId === "undefined") {
@@ -214,10 +336,12 @@ app.get("/api/ranked/:summonerId", async (req, res) => {
 
   const entries = Array.isArray(r.data) ? r.data : [];
   const pick = (queueType) => entries.find((e) => e.queueType === queueType) || null;
+  const five = pickFive(entries);
 
   res.json({
     solo: pick("RANKED_SOLO_5x5"),
     flex: pick("RANKED_FLEX_SR"),
+    five,
   });
 });
 
@@ -236,10 +360,12 @@ app.get("/api/ranked-by-puuid/:puuid", async (req, res) => {
 
   const entries = Array.isArray(r.data) ? r.data : [];
   const pick = (queueType) => entries.find((e) => e.queueType === queueType) || null;
+  const five = pickFive(entries);
 
   res.json({
     solo: pick("RANKED_SOLO_5x5"),
     flex: pick("RANKED_FLEX_SR"),
+    five,
   });
 });
 

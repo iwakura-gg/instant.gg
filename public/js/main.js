@@ -826,6 +826,37 @@ window.addEventListener("DOMContentLoaded", () => {
     return { wrap, btn };
   }
 
+  // ===== 配信者：登録されている人だけ、★の右に X / YouTube / Twitch を出す =====
+  const STRM_ICONS = {
+    x: '<svg viewBox="0 0 24 24" width="14" height="14" fill="#fff" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>',
+    youtube: '<svg viewBox="0 0 24 24" width="14" height="14" fill="#fff" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg>',
+    twitch: '<svg viewBox="0 0 24 24" width="14" height="14" fill="#fff" aria-hidden="true"><path d="M11.64 5.93h1.43v4.28h-1.43m3.93-4.28H17v4.28h-1.43M7 2L3.43 5.57v12.86h4.28V22l3.57-3.57h2.86L20.57 12V2m-1.43 9.29l-2.86 2.86h-2.86l-2.5 2.5v-2.5H7.71V3.43h11.43z"/></svg>',
+  };
+  const STRM_LABELS = { x: "X", youtube: "YouTube", twitch: "Twitch" };
+
+  function strmLinksHtml(s) {
+    return ["x", "youtube", "twitch"]
+      .filter((k) => s && typeof s[k] === "string" && s[k].startsWith("https://"))
+      .map(
+        (k) =>
+          `<a class="strm-link ${k}" href="${escapeHtml(s[k])}" target="_blank" rel="noopener noreferrer" aria-label="${STRM_LABELS[k]}" title="${STRM_LABELS[k]}">${STRM_ICONS[k]}</a>`
+      )
+      .join("");
+  }
+
+  function loadStreamerLinks(puuid, holder) {
+    if (!puuid || !holder) return;
+    fetch(`/api/streamer/${encodeURIComponent(puuid)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const html = d?.streamer ? strmLinksHtml(d.streamer) : "";
+        if (!html) return;
+        holder.innerHTML = html;
+        holder.hidden = false;
+      })
+      .catch(() => { });
+  }
+
   // ===== summary =====
   function renderSummary(ddragon, sum) {
     if (!summary) return;
@@ -843,15 +874,19 @@ window.addEventListener("DOMContentLoaded", () => {
           <div class="summary-head">
             <h2 class="summary-title${longNameClass}">${escapeHtml(sum.name)}#${escapeHtml(sum.tag)}</h2>
             <button type="button" class="fav-star ${favOn ? "is-on" : ""}" id="favStarBtn" aria-label="お気に入り"></button>
+            <span class="strm-links" id="strmLinks" hidden></span>
           </div>
 
           <div class="summary-sub">
             <span class="pill" id="rankSoloPill">Solo アンランク 0W0L 勝率0%</span>
             <span class="pill" id="rankFlexPill">Flex アンランク 0W0L 勝率0%</span>
+            <span class="pill" id="rankFivePill">5v5 アンランク 0W0L 勝率0%</span>
           </div>
         </div>
       </div>
     `;
+
+    loadStreamerLinks(sum.puuid, summary.querySelector("#strmLinks"));
 
     const btn = document.getElementById("favStarBtn");
     if (btn) {
@@ -886,9 +921,11 @@ window.addEventListener("DOMContentLoaded", () => {
 
     const soloP = document.getElementById("rankSoloPill");
     const flexP = document.getElementById("rankFlexPill");
+    const fiveP = document.getElementById("rankFivePill");
 
     if (soloP) soloP.textContent = rankLine(solo, "Solo");
     if (flexP) flexP.textContent = rankLine(flex, "Flex");
+    if (fiveP) fiveP.textContent = rankLine(ranked?.five || null, "5v5");
   }
 
   // ===== side panel hosts（サイド全消ししない）=====
@@ -1051,6 +1088,8 @@ window.addEventListener("DOMContentLoaded", () => {
 
     const soloSrc = tierIconSrc(solo);
     const flexSrc = tierIconSrc(flex);
+    const five = ranked?.five || null;
+    const fiveSrc = tierIconSrc(five);
 
     // src が空のときは <img> を出さない（余計な表示/リクエスト防止）
     const soloEmblemHtml = soloSrc
@@ -1060,6 +1099,11 @@ window.addEventListener("DOMContentLoaded", () => {
 
     const flexEmblemHtml = flexSrc
       ? `<img class="rank-emblem" src="${flexSrc}" loading="lazy" decoding="async"
+           onerror="this.style.display='none'">`
+      : "";
+
+    const fiveEmblemHtml = fiveSrc
+      ? `<img class="rank-emblem" src="${fiveSrc}" loading="lazy" decoding="async"
            onerror="this.style.display='none'">`
       : "";
 
@@ -1093,7 +1137,7 @@ window.addEventListener("DOMContentLoaded", () => {
         </div>
       </div>
 
-      <div class="rank-row" style="margin-bottom:0;">
+      <div class="rank-row">
         <div class="rank-emblem-box" aria-hidden="true">
           ${flexEmblemHtml}
         </div>
@@ -1102,6 +1146,18 @@ window.addEventListener("DOMContentLoaded", () => {
           <div class="rank-queue">Flex</div>
           <div class="rank-main">${escapeHtml(sideMain(flex))}</div>
           ${wrBarHtml(flex)}
+        </div>
+      </div>
+
+      <div class="rank-row">
+        <div class="rank-emblem-box" aria-hidden="true">
+          ${fiveEmblemHtml}
+        </div>
+
+        <div class="rank-lines">
+          <div class="rank-queue">5v5</div>
+          <div class="rank-main">${escapeHtml(sideMain(five))}</div>
+          ${wrBarHtml(five)}
         </div>
       </div>
     </div>
@@ -1516,7 +1572,7 @@ window.addEventListener("DOMContentLoaded", () => {
       renderSummary(ddragon, sum);
 
       // Rank（取れれば反映）
-      let rankedData = { solo: null, flex: null };
+      let rankedData = { solo: null, flex: null, five: null };
 
       if (sum.summonerId) {
         try {
@@ -1528,7 +1584,7 @@ window.addEventListener("DOMContentLoaded", () => {
         } catch { }
       }
 
-      if (!rankedData?.solo && !rankedData?.flex) {
+      if (!rankedData?.solo && !rankedData?.flex && !rankedData?.five) {
         try {
           const rr2 = await fetch(`/api/ranked-by-puuid/${encodeURIComponent(sum.puuid)}`);
           if (rr2.ok) {

@@ -1864,3 +1864,174 @@ body {
   letter-spacing: -0.3px;
   flex-shrink: 0;
 }
+
+/* =========================
+   配信者（SNSアイコン / 一覧ページ）
+   ========================= */
+.strm-links {
+  display: flex;
+  gap: 6px;
+  flex: 0 0 auto;
+  margin-left: 2px;
+}
+
+.strm-links[hidden] {
+  display: none;
+}
+
+.strm-link {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  text-decoration: none;
+  flex: 0 0 auto;
+}
+
+.strm-link.x {
+  background: #000;
+  border: 1px solid rgba(255, 255, 255, .25);
+}
+
+.strm-link.youtube {
+  background: #ff4500;
+}
+
+.strm-link.twitch {
+  background: #9146ff;
+}
+
+.strm-link:hover {
+  filter: brightness(1.15);
+}
+
+.strm-page-title {
+  font-size: 20px;
+  font-weight: 900;
+  margin: 14px 0 4px;
+}
+
+.strm-page-sub {
+  color: var(--muted);
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+
+.strm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.strm-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--stroke);
+  border-left: 4px solid #14958a;
+}
+
+.strm-item-emblem {
+  width: 44px;
+  height: 44px;
+  flex: 0 0 auto;
+}
+
+.strm-item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.strm-item-name {
+  font-weight: 900;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strm-item-accs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 3px;
+}
+
+.strm-acc {
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.strm-acc:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.strm-acc b {
+  color: #5ad0a0;
+  font-weight: 800;
+  margin-left: 4px;
+}
+
+.strm-empty {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 24px 6px;
+}
+
+@media (max-width: 500px) {
+  .strm-item {
+    flex-wrap: wrap;
+  }
+
+  .strm-item .strm-links {
+    margin-left: 56px;
+    flex-basis: 100%;
+  }
+}
+
+/* =========================
+   RANK 欄：欄の幅が広いときは Solo / Flex / 5v5 を横並び、
+   狭い（PC の右パネルなど）ときは縦並び。画面幅ではなく「欄の幅」で切り替える。
+   ========================= */
+#sideRankHost {
+  container-type: inline-size;
+}
+
+@container (min-width: 460px) {
+  #sideRankHost .side-card {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    column-gap: 12px;
+  }
+
+  #sideRankHost .side-title {
+    grid-column: 1 / -1;
+  }
+
+  #sideRankHost .rank-row {
+    justify-content: center;
+    margin-bottom: 0;
+  }
+}
+
+/* フッター：リンク間隔・削除依頼の注意文 */
+.footer-links a + a {
+  margin-left: 14px;
+}
+
+.footer-note {
+  color: rgba(234, 234, 234, .6);
+  font-size: 11px;
+  line-height: 1.6;
+  margin: 8px 0 6px;
+}
+
+.footer-note a {
+  color: rgba(234, 234, 234, .8);
+}

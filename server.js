@@ -297,6 +297,26 @@ app.get("/api/streamer/:puuid", async (req, res) => {
   res.json({ streamer: s ? { name: s.name, x: s.x, youtube: s.youtube, twitch: s.twitch } : null });
 });
 
+// 検索履歴・対戦履歴などの名前の横に「S」マークを出すための一覧（puuid と Riot ID）
+app.get("/api/streamer-ids", async (req, res) => {
+  const { map } = await getStreamerIndex();
+  const puuids = [...map.keys()];
+  const riotIds = new Set();
+  for (const s of STREAMERS) for (const rid of s.riotIds) riotIds.add(rid.toLowerCase());
+  await Promise.all(
+    puuids.map(async (p) => {
+      const a = await riotFetchCached(
+        regionUrl(`/riot/account/v1/accounts/by-puuid/${encodeURIComponent(p)}`),
+        10 * 60 * 1000,
+        `acctp:${p}`
+      );
+      if (a.ok && a.data?.gameName) riotIds.add(`${a.data.gameName}#${a.data.tagLine}`.toLowerCase());
+    })
+  );
+  res.set("Cache-Control", "public, max-age=300");
+  res.json({ puuids, riotIds: [...riotIds] });
+});
+
 // 配信者一覧ページ用
 app.get("/api/streamers", async (req, res) => {
   const { map } = await getStreamerIndex();

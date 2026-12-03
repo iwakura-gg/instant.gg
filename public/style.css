@@ -2035,3 +2035,21 @@ body {
 .footer-note a {
   color: rgba(234, 234, 234, .8);
 }
+
+/* 配信者マーク「S」（名前の左） */
+.strm-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 5px;
+  background: #14958a;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  margin-right: 5px;
+  vertical-align: -2px;
+  flex: 0 0 auto;
+}

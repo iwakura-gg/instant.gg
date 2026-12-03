@@ -1117,7 +1117,7 @@ window.addEventListener("DOMContentLoaded", () => {
         <div class="wr-bar-wrap">
           <div class="wr-bar" style="width:${wr}%;background:${color};"></div>
         </div>
-        <div class="wr-bar-label">${escapeHtml(sideSub(entry))}</div>
+        <div class="wr-bar-label"><div>${w}W${l}L</div><div>勝率${wr}%</div></div>
       `;
     };
 
